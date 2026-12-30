@@ -1,34 +1,71 @@
-"""Monitor de tráfico marítimo: Clasifica buques por distancia y riesgo de aproximación."""
-from dataclasses import dataclass, field
+"""Monitor de tráfico marítimo: riesgo de aproximación (datos ficticios).
+
+Cada buque trae distancia en millas y velocidad de cierre en nudos
+(positiva si se acerca). Con eso se estima el tiempo hasta el punto de
+máxima aproximación en línea recta (TCPA simplificado) y se clasifica
+el riesgo. Es un modelo educativo, no un sistema anticolisión real.
+"""
+from dataclasses import dataclass
+
 
 @dataclass
-class Registro:
+class Buque:
     nombre: str
-    cantidad: int
-    estado: str = "disponible"
+    distancia: float        # millas
+    velocidad_cierre: float  # nudos; <= 0 si se aleja o va en paralelo
 
-@dataclass
-class Gestor:
-    registros: list = field(default_factory=list)
-    def agregar(self, nombre, cantidad):
-        self.registros.append(Registro(nombre, cantidad))
-    def retirar(self, nombre, cantidad):
-        for r in self.registros:
-            if r.nombre == nombre and r.cantidad >= cantidad:
-                r.cantidad -= cantidad
-                if r.cantidad == 0: r.estado = "agotado"
-                return True
-        return False
-    def resumen(self):
-        total = sum(r.cantidad for r in self.registros)
-        print(f"Total registrado: {total}")
-        for r in self.registros:
-            print(f"- {r.nombre}: {r.cantidad} ({r.estado})")
-        return total
+    def __post_init__(self):
+        if self.distancia < 0:
+            raise ValueError("la distancia no puede ser negativa")
+
+    @property
+    def tcpa_min(self):
+        """Minutos hasta la máxima aproximación; None si no se acerca."""
+        if self.velocidad_cierre <= 0:
+            return None
+        return self.distancia / self.velocidad_cierre * 60
+
+    @property
+    def riesgo(self):
+        tcpa = self.tcpa_min
+        if tcpa is None:
+            return "bajo"
+        if self.distancia < 2 or tcpa < 15:
+            return "alto"
+        if self.distancia < 6 or tcpa < 30:
+            return "medio"
+        return "bajo"
+
+
+ORDEN_RIESGO = {"alto": 0, "medio": 1, "bajo": 2}
+
+
+def ordenar_por_riesgo(buques):
+    """Alto riesgo primero; dentro del nivel, el TCPA menor primero."""
+    return sorted(
+        buques,
+        key=lambda b: (ORDEN_RIESGO[b.riesgo],
+                       b.tcpa_min if b.tcpa_min is not None else float("inf")),
+    )
+
+
+def resumen(buques):
+    conteo = {"alto": 0, "medio": 0, "bajo": 0}
+    for b in buques:
+        conteo[b.riesgo] += 1
+    return conteo
+
+
+def demo():
+    buques = [Buque("Buque Alfa", 1.5, 12), Buque("Buque Bravo", 8, 10),
+              Buque("Buque Charlie", 4, -3), Buque("Buque Delta", 5, 20)]
+    print("Tráfico ordenado por riesgo:")
+    for b in ordenar_por_riesgo(buques):
+        tcpa = f"{b.tcpa_min:.0f} min" if b.tcpa_min is not None else "se aleja"
+        print(f"- {b.nombre}: {b.distancia} millas, TCPA {tcpa}, riesgo {b.riesgo}")
+    print("Resumen:", resumen(buques))
+    return buques
+
 
 if __name__ == "__main__":
-    g = Gestor()
-    g.agregar("Elemento A", 24); g.agregar("Elemento B", 12); g.agregar("Elemento C", 7)
-    print("Retiro válido:", g.retirar("Elemento A", 4))
-    print("Retiro inválido:", g.retirar("Elemento C", 99))
-    g.resumen()
+    demo()
